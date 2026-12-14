@@ -5,6 +5,8 @@
   "adminSecret": "el mismo ADMIN_SECRET del bot en Railway",
   "ignorarChats": ["chatID de Beeper del chat con el bot (Sofi)"],
   "ignorarNumeros": ["número alternativo del bot, solo dígitos"],
-  "redes": ["WhatsApp", "Instagram", "LinkedIn", "Facebook", "Messenger"],
+  "redes": ["Instagram", "Facebook", "Messenger"],
+  "soloNoLeidos": true,
+  "avisarPrimerosContactos": false,
   "revisarCadaSegundos": 120
 }
