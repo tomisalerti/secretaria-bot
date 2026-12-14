@@ -13,6 +13,7 @@ const ESTADO = path.join(DIR, 'estado.json');
 
 const REDES = (cfg.redes || ['WhatsApp', 'Instagram', 'LinkedIn', 'Facebook', 'Messenger']).map((r) => r.toLowerCase());
 const IGNORAR = (cfg.ignorarNumeros || []).map((n) => String(n).replace(/\D/g, '')).filter(Boolean);
+const IGNORAR_CHATS = (cfg.ignorarChats || []).map(String);
 const CADA_MS = (cfg.revisarCadaSegundos || 120) * 1000;
 const BUZON = cfg.buzonUrl.replace(/\/$/, '');
 
@@ -58,6 +59,7 @@ async function mandarATomi(texto) {
 // ---------- 1) Primeros contactos ----------
 const soloDigitos = (s) => String(s || '').replace(/\D/g, '');
 function esIgnorado(chat) {
+  if (IGNORAR_CHATS.includes(String(chat.id))) return true;
   const ids = (chat.participants?.items || []).map((p) => soloDigitos(p.id) + ' ' + soloDigitos(p.username));
   return IGNORAR.some((n) => ids.some((i) => i.includes(n)) || soloDigitos(chat.title).includes(n));
 }
