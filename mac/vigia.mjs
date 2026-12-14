@@ -1,6 +1,7 @@
-// Vigía de la Mac: mira Beeper Desktop (WhatsApp principal, Instagram, LinkedIn, Facebook) y
-//  1) avisa a la secretaria cuando alguien escribe por PRIMERA VEZ (posible propuesta), y
-//  2) manda por Beeper las respuestas que Tomi ya aprobó por WhatsApp (clave "mac:out" del buzón).
+// Vigía de la Mac: puente entre la secretaria y Beeper Desktop (WhatsApp principal, Instagram, LinkedIn, Facebook).
+//  1) Manda por Beeper los mensajes que Tomi aprobó por WhatsApp (clave "mac:out" del buzón).
+//  2) Busca chats y lee sus últimos mensajes cuando la secretaria lo pide ("mac:consultas").
+//  3) Opcional (avisarPrimerosContactos: true): avisa cuando alguien escribe por PRIMERA VEZ.
 // No usa ninguna IA: solo junta los mensajes y se los pasa al bot. Configuración en config.json (ver README).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,6 +15,7 @@ const ESTADO = path.join(DIR, 'estado.json');
 const REDES = (cfg.redes || ['WhatsApp', 'Instagram', 'LinkedIn', 'Facebook', 'Messenger']).map((r) => r.toLowerCase());
 const IGNORAR = (cfg.ignorarNumeros || []).map((n) => String(n).replace(/\D/g, '')).filter(Boolean);
 const IGNORAR_CHATS = (cfg.ignorarChats || []).map(String);
+const AVISAR_PRIMEROS = cfg.avisarPrimerosContactos === true;
 const SOLO_NO_LEIDOS = cfg.soloNoLeidos !== false;
 const CADA_MS = (cfg.revisarCadaSegundos || 120) * 1000;
 const BUZON = cfg.buzonUrl.replace(/\/$/, '');
@@ -133,6 +135,63 @@ async function revisarPrimerosContactos() {
   guardarEstado(estado);
 }
 
+// ---------- Búsqueda de chats y lectura (a pedido de la secretaria) ----------
+const mismaRed = (chat, red) => !red || String(chat.network || '').toLowerCase().includes(String(red).toLowerCase()) ||
+  (/facebook|messenger/i.test(red) && /facebook|messenger/i.test(chat.network || ''));
+
+async function buscarChats(para, red) {
+  const vistos = new Map();
+  for (const scope of ['titles', 'participants']) {
+    let n = 0;
+    for await (const chat of beeper.chats.search({ query: String(para), scope, limit: 20 })) {
+      if (mismaRed(chat, red) && !esIgnorado(chat)) vistos.set(chat.id, chat);
+      if (++n >= 20) break;
+    }
+  }
+  return [...vistos.values()].slice(0, 8);
+}
+
+async function leerChat(chatID, cantidad = 15) {
+  const page = await beeper.messages.list(chatID);
+  return [...(page.items || [])]
+    .sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)))
+    .slice(-cantidad)
+    .map((m) => ({
+      de: m.isSender ? 'Tomi' : m.senderName || 'el otro',
+      hora: new Date(m.timestamp).toLocaleString('es-UY', { timeZone: 'America/Montevideo' }),
+      texto: (m.text || '').slice(0, 1500) + (m.attachments?.length ? ` [+${m.attachments.length} adjunto(s)]` : ''),
+    }));
+}
+
+const resumenChat = (c) => ({ chatID: c.id, titulo: c.title, red: c.network, ultimaActividad: c.lastActivity });
+
+// La secretaria deja pedidos en "mac:consultas" [{id, para, red, chatID?, cantidad?}] y el vigía contesta en
+// "mac:respuesta:<id>" con los chats que coinciden y, si hay uno solo (o vino chatID), sus últimos mensajes.
+async function atenderConsultas() {
+  const consultas = lista(await kv('GET', 'mac:consultas'));
+  if (!consultas.length) return;
+  const hechos = [];
+  for (const c of consultas) {
+    if (!c.id) continue;
+    let respuesta;
+    try {
+      let chats = [];
+      if (c.chatID) chats = [await beeper.chats.retrieve(c.chatID)];
+      else if (c.para) chats = await buscarChats(c.para, c.red);
+      respuesta = { ok: true, chats: chats.map(resumenChat) };
+      if (chats.length === 1) respuesta.mensajes = await leerChat(chats[0].id, Math.min(Number(c.cantidad) || 15, 40));
+    } catch (err) {
+      respuesta = { ok: false, error: err.message };
+    }
+    await kv('PUT', `mac:respuesta:${c.id}`, JSON.stringify(respuesta));
+    hechos.push(c.id);
+    log(`Consulta ${c.id} respondida`);
+  }
+  const resto = lista(await kv('GET', 'mac:consultas')).filter((c) => !hechos.includes(c.id));
+  if (resto.length) await kv('PUT', 'mac:consultas', JSON.stringify(resto));
+  else await kv('DELETE', 'mac:consultas');
+}
+
 // ---------- 2) Respuestas aprobadas ----------
 async function mandarAprobados() {
   const pendientes = lista(await kv('GET', 'mac:out'));
@@ -141,12 +200,27 @@ async function mandarAprobados() {
   const enviados = new Set(estado.enviados || []);
   const hechos = [];
   for (const p of pendientes) {
-    if (!p.id || !p.chatID || !p.text) continue;
+    if (!p.id || !p.text || (!p.chatID && !p.para)) continue;
     if (enviados.has(p.id)) {
       hechos.push(p.id);
       continue;
     }
     try {
+      if (!p.chatID) {
+        // Sin chatID: busca el chat por nombre. Solo manda si hay exactamente uno.
+        const chats = await buscarChats(p.para, p.red);
+        if (chats.length !== 1) {
+          hechos.push(p.id);
+          await mandarATomi(
+            chats.length
+              ? `No le mandé nada todavía: encontré varios chats para "${p.para}"${p.red ? ` en ${p.red}` : ''}: ${chats.map((c) => `${c.title} (${c.network})`).join(', ')}. Decime cuál.`
+              : `No encontré ningún chat con "${p.para}"${p.red ? ` en ${p.red}` : ''}. ¿Me pasás el nombre como aparece o el número?`
+          );
+          continue;
+        }
+        p.chatID = chats[0].id;
+        p.para = p.para || chats[0].title;
+      }
       await beeper.messages.send(p.chatID, { text: p.text });
       enviados.add(p.id);
       hechos.push(p.id);
@@ -189,8 +263,13 @@ async function cicloInterno() {
   } catch (err) {
     log('Error mandando aprobados:', err.message);
   }
+  try {
+    await atenderConsultas();
+  } catch (err) {
+    log('Error atendiendo consultas:', err.message);
+  }
   const ahora = Date.now();
-  if (ahora - ultimoContactos >= CADA_MS) {
+  if (AVISAR_PRIMEROS && ahora - ultimoContactos >= CADA_MS) {
     ultimoContactos = ahora;
     try {
       await revisarPrimerosContactos();

@@ -7,5 +7,6 @@
   "ignorarNumeros": ["número alternativo del bot, solo dígitos"],
   "redes": ["Instagram", "Facebook", "Messenger"],
   "soloNoLeidos": true,
+  "avisarPrimerosContactos": false,
   "revisarCadaSegundos": 120
 }
