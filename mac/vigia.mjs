@@ -148,7 +148,16 @@ async function buscarChats(para, red) {
       if (++n >= 20) break;
     }
   }
-  return [...vistos.values()].slice(0, 8);
+  const todos = [...vistos.values()];
+  // Si un solo chat coincide exacto, o con la palabra entera, ese gana ("Dono" no trae a "Carlos Donoso").
+  const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const q = norm(para).replace(/^@/, '');
+  const exactos = todos.filter((c) => norm(c.title).replace(/^@/, '') === q);
+  if (exactos.length === 1) return exactos;
+  const esc = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const palabra = todos.filter((c) => new RegExp(`(^|[^a-z0-9])${esc}([^a-z0-9]|$)`).test(norm(c.title)));
+  if (palabra.length === 1) return palabra;
+  return todos.slice(0, 8);
 }
 
 async function leerChat(chatID, cantidad = 15) {
