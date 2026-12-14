@@ -14,6 +14,7 @@ const ESTADO = path.join(DIR, 'estado.json');
 const REDES = (cfg.redes || ['WhatsApp', 'Instagram', 'LinkedIn', 'Facebook', 'Messenger']).map((r) => r.toLowerCase());
 const IGNORAR = (cfg.ignorarNumeros || []).map((n) => String(n).replace(/\D/g, '')).filter(Boolean);
 const IGNORAR_CHATS = (cfg.ignorarChats || []).map(String);
+const SOLO_NO_LEIDOS = cfg.soloNoLeidos !== false;
 const CADA_MS = (cfg.revisarCadaSegundos || 120) * 1000;
 const BUZON = cfg.buzonUrl.replace(/\/$/, '');
 
@@ -79,6 +80,8 @@ async function revisarPrimerosContactos() {
   for (const chat of chats) {
     if (!REDES.some((r) => String(chat.network || '').toLowerCase().includes(r))) continue;
     if (chat.isArchived || esIgnorado(chat)) continue;
+    // Solo lo que Tomi todavía no vio (si ya abrió el chat, no se avisa).
+    if (SOLO_NO_LEIDOS && !(chat.unreadCount > 0)) continue;
     const page = await beeper.messages.list(chat.id);
     const msgs = [...(page.items || [])].sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
     // Primer contacto = Tomi nunca escribió en ese chat (en los últimos mensajes que trae Beeper).
