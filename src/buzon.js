@@ -15,7 +15,10 @@
 //   out          JSON [{id, text}] con mensajes que Claude quiere mandar a Tomi (el bot los manda y borra la clave)
 //   in           JSON [{id, at, text}] con mensajes de Tomi (el bot agrega; Claude lee, resuelve y borra la clave)
 //   cmd          texto "impact-mark" para marcar ventas de Impact como vistas (el bot lo hace y borra la clave)
-//   estado:clima / estado:impact / estado:history / estado:bot   (los actualiza el bot)
+//   estado:clima / estado:impact / estado:history / estado:ubicacion / estado:bot   (los actualiza el bot)
+//   mac:out      JSON [{id, chatID, red, para, text}] mensajes aprobados por Tomi que el vigía de la Mac manda por Beeper
+//   mac:estado   latido del vigía de la Mac (lo actualiza el vigía)
+//   clips:in     pedidos para el agente de recorte de clips
 
 const URL_BASE = (process.env.BUZON_URL || 'https://secretaria-buzon.pilcha.workers.dev').replace(/\/$/, '');
 const KEY = process.env.ADMIN_SECRET;
@@ -118,6 +121,7 @@ export function startBuzon(deps, { everyMs = 15000, estadoEveryMs = 30 * 60e3 } 
       ['estado:clima', () => deps.clima()],
       ['estado:impact', () => deps.impact({ mark: false })],
       ['estado:history', () => deps.history()],
+      ['estado:ubicacion', () => deps.ubicacion?.() ?? 'SIN_UBICACION'],
     ];
     for (const [k, f] of partes) {
       try {
