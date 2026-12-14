@@ -1,0 +1,10 @@
+{
+  "beeperToken": "token de Beeper Desktop (Settings > Developers)",
+  "botUrl": "https://secretaria-production-3212.up.railway.app",
+  "buzonUrl": "https://secretaria-buzon.pilcha.workers.dev",
+  "adminSecret": "el mismo ADMIN_SECRET del bot en Railway",
+  "ignorarChats": ["chatID de Beeper del chat con el bot (Sofi)"],
+  "ignorarNumeros": ["número alternativo del bot, solo dígitos"],
+  "redes": ["WhatsApp", "Instagram", "LinkedIn", "Facebook", "Messenger"],
+  "revisarCadaSegundos": 120
+}

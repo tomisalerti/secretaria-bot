@@ -1,0 +1,10 @@
+{
+  "name": "secretaria-vigia-mac",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Vigía de Beeper en la Mac de Tomi para la secretaria",
+  "main": "vigia.mjs",
+  "scripts": { "start": "node vigia.mjs" },
+  "dependencies": { "@beeper/desktop-api": "^6.0.0" }
+}

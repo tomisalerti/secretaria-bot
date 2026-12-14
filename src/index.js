@@ -18,6 +18,7 @@ import cron from 'node-cron';
 import { readJson, writeJson, dataPath } from './store.js';
 import { sendMail, startMailPoller, mailEnabled, deliveryEnabled } from './mail.js';
 import { startBuzon, buzonPut, buzonAgregarEntrada } from './buzon.js';
+import { despertar, despertarHabilitado } from './despertar.js';
 
 // El canal por mail queda apagado salvo que se pida explícitamente (USE_MAIL=1).
 const USE_MAIL = process.env.USE_MAIL === '1';
@@ -32,7 +33,9 @@ const OWNER_JID = `${OWNER}@s.whatsapp.net`;
 const AUTH_DIR = dataPath('wa-auth');
 const ACK_TEXT =
   process.env.ACK_TEXT ||
-  '📥 Anotado. Lo veo en la próxima revisión (cada hora en punto, de 8 a 23) y te respondo por acá. Si es urgente, pedímelo en la app de Claude.';
+  (despertarHabilitado
+    ? '📥 Anotado, ya lo veo y te respondo por acá.'
+    : '📥 Anotado. Lo veo en la próxima revisión y te respondo por acá. Si es urgente, pedímelo en la app de Claude.');
 
 if (!ADMIN_SECRET || !OWNER) log.error('Faltan ADMIN_SECRET u OWNER_NUMBER en las variables de entorno.');
 
@@ -146,7 +149,10 @@ async function handleIncoming(msg) {
     await sock.sendMessage(key.remoteJid, { text: `🎤 Entendí: «${t.length > 400 ? t.slice(0, 400) + '…' : t}»` });
   }
   buzonAgregarEntrada(text, local(new Date().toISOString()))
-    .then(() => buzonPut('estado:history', historyTexto()))
+    .then(() => {
+      despertar('mensaje de Tomi por WhatsApp', log);
+      return buzonPut('estado:history', historyTexto());
+    })
     .catch((err) => log.error({ err: err.message }, 'No pude dejar el WhatsApp en el buzón'));
   if (USE_MAIL && deliveryEnabled) sendMail(`[WA-IN] ${text.replace(/\s+/g, ' ').slice(0, 60)}`, `${text}\n\n— Tomi por WhatsApp, ${local(new Date().toISOString())}`).catch(
     (err) => log.error({ err: err.message }, 'No pude reenviar el WhatsApp por mail')
@@ -243,6 +249,7 @@ async function startWhatsApp() {
           clima: () => climaTexto(),
           impact: (o) => impactTexto(o),
           history: () => historyTexto(),
+          ubicacion: () => ubicacionTexto(),
           connected: () => connected,
           log,
         });
@@ -374,7 +381,37 @@ app.all('/setloc', requireSecret, (req, res) => {
   const lon = Number(param(req, 'lon') ?? body.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return res.status(400).send('Faltan lat y lon');
   writeJson('ubicacion.json', { lat, lon, nombre: param(req, 'name') || null, en_vivo: true, at: new Date().toISOString() });
+  buzonPut('estado:ubicacion', ubicacionTexto()).catch(() => {});
   res.type('text/plain').send('UBICACION_GUARDADA');
+});
+
+// Última ubicación conocida de Tomi (por WhatsApp o por el Atajo del iPhone), en texto para la secretaria.
+function ubicacionTexto() {
+  const u = readJson('ubicacion.json', null);
+  if (!u) return 'SIN_UBICACION';
+  const horas = (Date.now() - new Date(u.at).getTime()) / 3600e3;
+  return [
+    `LAT: ${u.lat}`,
+    `LON: ${u.lon}`,
+    `NOMBRE: ${u.nombre || '-'}`,
+    `MAPA: https://maps.google.com/?q=${u.lat},${u.lon}`,
+    `ACTUALIZADA: ${local(u.at)} (hace ${horas < 1 ? Math.round(horas * 60) + ' min' : Math.round(horas) + ' h'})`,
+  ].join('\n');
+}
+
+// Novedades que no vienen de Tomi pero que la secretaria tiene que ver ya (por ejemplo, el vigía de la Mac
+// avisando de una propuesta nueva por Instagram). Se agregan a la clave "in" y despiertan a la secretaria.
+//   POST /evento?key=...  body JSON { texto, motivo }
+app.post('/evento', requireSecret, async (req, res) => {
+  const texto = String(param(req, 'texto') || '').trim();
+  if (!texto) return res.status(400).send('Falta texto');
+  try {
+    await buzonAgregarEntrada(texto.slice(0, 20000), local(new Date().toISOString()));
+    const despierta = despertar(String(param(req, 'motivo') || 'evento externo').slice(0, 100), log);
+    res.type('text/plain').send(despierta ? 'OK_DESPERTANDO' : 'OK_EN_BUZON');
+  } catch (err) {
+    res.status(502).type('text/plain').send(`ERROR: ${err.message}`);
+  }
 });
 
 // Última ubicación que compartió Tomi por WhatsApp.
