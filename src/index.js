@@ -161,7 +161,8 @@ async function handleIncoming(msg) {
 }
 
 // Lee imágenes (flyers, capturas) con un modelo de visión de Groq y devuelve texto.
-const VISION_MODELS = (process.env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct,meta-llama/llama-4-maverick-17b-128e-instruct').split(',');
+// Groq dio de baja los Llama 4 (scout y maverick) en 2026; los Qwen3 pueden pensar en voz alta entre <think>, eso se descarta.
+const VISION_MODELS = (process.env.GROQ_VISION_MODEL || 'qwen/qwen3.8-27b,qwen/qwen3.6-27b').split(',');
 async function leerImagen(msg, caption) {
   if (!process.env.GROQ_API_KEY) throw new Error('Falta GROQ_API_KEY');
   const buf = await downloadMediaMessage(msg, 'buffer', {}, { logger: log, reuploadRequest: sock.updateMediaMessage });
@@ -189,7 +190,7 @@ async function leerImagen(msg, caption) {
       });
       const body = await r.text();
       if (!r.ok) throw new Error(`Groq ${model} ${r.status}: ${body.slice(0, 200)}`);
-      const out = JSON.parse(body).choices?.[0]?.message?.content?.trim();
+      const out = (JSON.parse(body).choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
       if (out) return out;
       throw new Error('respuesta vacía');
     } catch (err) {
